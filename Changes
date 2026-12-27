@@ -1,5 +1,14 @@
 {{$NEXT}}
 
+- Fixed a denial of service issue in the XS code. Adding or subtracting a very large number of
+  seconds to or from a non-floating datetime took time proportional to the number of seconds,
+  because the code that handles leap seconds walked forward or backward one day at a time. A single
+  call like `$dt->add( seconds => 86400 * 1e12 )` could use many minutes of CPU. This now takes
+  constant time, as it always did in the pure Perl implementation. Code that passes untrusted input
+  as a duration was exposed to this. Reported by @mstevens (Michael
+  Stevens). https://github.com/houseabsolute/DateTime.pm/security/advisories/GHSA-3295-3w8j-pg72
+
+
 1.68   2026-10-29
 
 - Added support for the `ddd` CLDR pattern, which formats the day of the month as an ordinal, like

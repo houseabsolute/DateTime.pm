@@ -234,20 +234,58 @@ _normalize_leap_seconds(self, days, secs)
             IV d = SvIV(days);
             IV s = SvIV(secs);
             IV day_length;
+            IV delta_days;
+            IV rem;
+            IV new_d;
+            IV leaps_before;
+            IV leaps_after;
 
-            while (s < 0) {
-                SET_DAY_LENGTH(d - 1, day_length);
-
-                s += day_length;
-                d--;
+            /* Walking one day at a time takes time linear in the number of
+               seconds, which lets a caller burn minutes of CPU with a single
+               large value. Instead we jump straight to the right day, using
+               the accumulated leap second count to account for all the long
+               days we skipped over. This matches what DateTime::PPExtra
+               does. */
+            delta_days = s / SECONDS_PER_DAY;
+            rem = s % SECONDS_PER_DAY;
+            /* We need the division to round down, but C either truncates
+               towards zero or leaves it up to the compiler. We keep the
+               remainder instead of multiplying delta_days back out, because
+               that multiplication overflows for values near IV_MIN. */
+            if (rem < 0) {
+                delta_days--;
+                rem += SECONDS_PER_DAY;
             }
 
-            SET_DAY_LENGTH(d, day_length);
+            /* If the day would not fit in an IV there is no sane answer, so
+               we leave the values alone rather than overflowing, which is
+               undefined behavior for signed integers. The extra 1 leaves
+               room for the one day adjustment below and for the day
+               arithmetic inside SET_DAY_LENGTH. */
+            if ((delta_days > 0 && d > IV_MAX - delta_days - 1)
+                || (delta_days < 0 && d < IV_MIN - delta_days + 1)) {
+                XSRETURN_EMPTY;
+            }
 
-            while (s > day_length - 1) {
+            new_d = d + delta_days;
+
+            SET_LEAP_SECONDS(d, leaps_before);
+            SET_LEAP_SECONDS(new_d, leaps_after);
+
+            s = rem - (leaps_after - leaps_before);
+            d = new_d;
+
+            /* The leap second correction can leave us off by at most one
+               day in either direction. */
+            SET_DAY_LENGTH(d, day_length);
+            if (s >= day_length) {
                 s -= day_length;
                 d++;
-                SET_DAY_LENGTH(d, day_length);
+            }
+            else if (s < 0) {
+                SET_DAY_LENGTH(d - 1, day_length);
+                s += day_length;
+                d--;
             }
 
             sv_setiv(days, (IV) d);
