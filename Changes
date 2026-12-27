@@ -10,6 +10,13 @@
 - Fixed wrong results from the code that normalizes seconds when the number of seconds was within
   one day of the smallest integer Perl can store. This affected both the XS and pure Perl
   implementations. In the XS code this was also undefined behavior in C.
+- Adding or subtracting a duration now throws an exception when the resulting number of seconds is
+  too large for Perl to store as an integer. Before this, a call like
+  `$dt->add( seconds => 1e30 )` quietly produced a wrong datetime. The object is left unchanged
+  when this happens.
+- Fixed adding or subtracting a large number of seconds or minutes given as a floating point number,
+  like `$dt->add( seconds => 1e18 )`. This could produce a time of day that was off by a few
+  seconds or minutes because of floating point rounding.
 
 
 1.68   2026-10-29

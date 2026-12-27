@@ -2,6 +2,7 @@ use strict;
 use warnings;
 
 use Config;
+use Test::Fatal;
 use Test::More;
 use Time::HiRes qw( time );
 
@@ -111,6 +112,216 @@ SKIP:
         [ ( $dt->utc_rd_values )[ 0, 1 ] ],
         [ $start_days, 0 ],
         'subtracting the seconds takes us back across the leap second'
+    );
+}
+
+my $max_int = ~0 >> 1;
+my $min_int = -$max_int - 1;
+
+# This is far too large to fit in an integer on any Perl.
+my $too_large_for_int = 1e30;
+
+# A number of seconds that does not fit in an integer used to be quietly converted to some other
+# integer, which gave a wrong datetime. For example, adding 1e30 seconds went back one second.
+for my $test (
+    [ seconds => $too_large_for_int ],
+    [ seconds => -$too_large_for_int ],
+    [ minutes => $too_large_for_int ],
+    [ minutes => -$too_large_for_int ],
+
+    # This fits in an integer on its own, but not once it is turned into seconds.
+    [ minutes => $max_int ],
+) {
+    my ( $unit, $value ) = @{$test};
+
+    for my $tz (qw( UTC floating )) {
+
+        # The time of day matters because we add the duration to the seconds since midnight.
+        my $dt = DateTime->new(
+            year      => 2020,
+            hour      => 1,
+            time_zone => $tz,
+        );
+        my @expected = $dt->utc_rd_values;
+
+        like(
+            exception { $dt->add( $unit => $value ) },
+            qr/number of seconds is too large .+: \Q$value\E $unit/,
+            "adding $unit => $value to a $tz datetime dies with the value in the message"
+        );
+        is_deeply(
+            [ $dt->utc_rd_values ],
+            \@expected,
+            "the $tz datetime is unchanged after failing to add $unit => $value"
+        );
+    }
+}
+
+SKIP:
+{
+    skip 'These tests require a perl with 64-bit integers', 13
+        unless $Config{ivsize} >= 8;
+
+    my $dt = DateTime->new( year => 2020, time_zone => 'UTC' );
+    is(
+        exception { $dt->add( seconds => $max_int ) },
+        undef,
+        'adding the largest integer as seconds at midnight lives, since the total still fits'
+    );
+
+    $dt = DateTime->new( year => 2020, second => 1, time_zone => 'UTC' );
+    like(
+        exception { $dt->add( seconds => $max_int ) },
+        qr/number of seconds is too large .+: a total of 9223372036854775808 seconds/,
+        'adding the largest integer as seconds one second after midnight dies and reports the total'
+    );
+
+    $dt = DateTime->new( year => 2020, time_zone => 'UTC' );
+    is(
+        exception { $dt->add( seconds => $min_int ) },
+        undef,
+        'adding the smallest integer as seconds at midnight lives'
+    );
+
+    # Nanoseconds can carry one second over into the seconds after we have added the seconds, so
+    # with nanoseconds the total has to stay one away from the largest and smallest integers. A
+    # duration works out its seconds and nanoseconds with floating point math, so we need a
+    # seconds value that a floating point number can hold exactly. The largest such value below
+    # the largest integer is 2**63 - 1024, and we make up the rest with the time of day.
+    my $largest_float_below_max_int = 9_223_372_036_854_774_784;
+    my $seconds_left_to_max         = $max_int - $largest_float_below_max_int;
+    my $seconds_one_short           = $seconds_left_to_max - 1;
+
+    $dt = DateTime->new(
+        year      => 2020,
+        minute    => int( $seconds_left_to_max / 60 ),
+        second    => $seconds_left_to_max % 60,
+        time_zone => 'UTC'
+    );
+    like(
+        exception {
+            $dt->add(
+                seconds     => $largest_float_below_max_int,
+                nanoseconds => 1
+            )
+        },
+        qr/number of seconds is too large .+: a total of \Q$max_int\E seconds plus nanoseconds/,
+        'adding seconds that reach the largest integer dies when there are nanoseconds too'
+    );
+
+    $dt = DateTime->new(
+        year      => 2020,
+        minute    => int( $seconds_one_short / 60 ),
+        second    => $seconds_one_short % 60,
+        time_zone => 'UTC'
+    );
+    is(
+        exception {
+            $dt->add(
+                seconds     => $largest_float_below_max_int,
+                nanoseconds => 1
+            )
+        },
+        undef,
+        'adding seconds that stop one short of the largest integer lives with nanoseconds'
+    );
+
+    $dt = DateTime->new( year => 2020, time_zone => 'UTC' );
+    like(
+        exception { $dt->add( seconds => $min_int, nanoseconds => -1 ) },
+        qr/number of seconds is too large .+: a total of \Q$min_int\E seconds plus nanoseconds/,
+        'adding seconds that reach the smallest integer dies when there are nanoseconds too'
+    );
+
+    # This is the largest number of minutes that fits in an integer as seconds. Anything a little
+    # past that used to be turned into some other integer when it was multiplied by 60. We need
+    # integer division here because floating point division would round the result.
+    my $max_minutes      = do { use integer; $max_int / 60 };
+    my $too_many_minutes = $max_minutes + 1;
+
+    for my $minutes ( $too_many_minutes, -$too_many_minutes ) {
+        $dt = DateTime->new( year => 2020, time_zone => 'UTC' );
+        like(
+            exception { $dt->add( minutes => $minutes ) },
+            qr/number of seconds is too large .+: \Q$minutes\E minutes/,
+            "adding $minutes minutes dies with the value in the message"
+        );
+    }
+
+    for my $minutes ( $max_minutes, -$max_minutes ) {
+        $dt = DateTime->new( year => 2020, time_zone => 'UTC' );
+        is(
+            exception { $dt->add( minutes => $minutes ) },
+            undef,
+            "adding $minutes minutes lives"
+        );
+    }
+
+    # A large number written as a floating point number used to be added with floating point
+    # math, which rounded away the time of day.
+    for my $test (
+        {
+            unit     => 'seconds',
+            as_float => 1e18,
+            as_int   => 1_000_000_000_000_000_000,
+        },
+        {
+            unit     => 'minutes',
+            as_float => 1.5e16,
+            as_int   => 15_000_000_000_000_000,
+        },
+    ) {
+        my ( $unit, $float, $int ) = @{$test}{qw( unit as_float as_int )};
+
+        my @dts = map {
+            DateTime->new(
+                year      => 2020, hour => 1, second => 1,
+                time_zone => 'floating'
+            )
+        } 1 .. 2;
+        $dts[0]->add( $unit => $float );
+        $dts[1]->add( $unit => $int );
+
+        is_deeply(
+            [ $dts[0]->utc_rd_values ],
+            [ $dts[1]->utc_rd_values ],
+            "adding $unit => $float as a floating point number matches adding it as an integer"
+        );
+    }
+
+    # This is the first floating point number below the smallest integer.
+    my $float_below_min_int = -2**63 - 2048;
+
+    $dt = DateTime->new( year => 2020, hour => 1, time_zone => 'UTC' );
+    like(
+        exception { $dt->add( seconds => $float_below_min_int ) },
+        qr/number of seconds is too large/,
+        'adding a floating point number of seconds below the smallest integer dies'
+    );
+}
+
+{
+    my $dt = DateTime->new(
+        year      => 2020, month => 1, day => 31,
+        time_zone => 'America/Chicago',
+    );
+    my $before = $dt->iso8601;
+    my @rd     = $dt->utc_rd_values;
+
+    like(
+        exception {
+            $dt->add( months => 1, days => 3, seconds => $too_large_for_int )
+        },
+        qr/number of seconds is too large/,
+        'adding months, days, and too many seconds dies'
+    );
+    is(
+        $dt->iso8601, $before,
+        'the local time is unchanged after the failure'
+    );
+    is_deeply(
+        [ $dt->utc_rd_values ], \@rd,
+        'the UTC values are unchanged after the failure'
     );
 }
 

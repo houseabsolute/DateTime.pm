@@ -1913,7 +1913,9 @@ sub _add_duration {
     }
 
     if ( $deltas{minutes} ) {
-        $self->{utc_rd_secs} += $deltas{minutes} * 60;
+        my $secs = $self->{utc_rd_secs}
+            + _minutes_as_integer_seconds( $deltas{minutes} );
+        $self->{utc_rd_secs} = _seconds_as_integer( $secs, 0, 'total' );
 
         # This intentionally ignores leap seconds
         $self->_normalize_tai_seconds(
@@ -1923,7 +1925,19 @@ sub _add_duration {
     }
 
     if ( $deltas{seconds} || $deltas{nanoseconds} ) {
-        $self->{utc_rd_secs} += $deltas{seconds};
+
+        # The duration's seconds may be a large floating point number. Adding that to our seconds
+        # would round the result, so we turn it into an integer before we add.
+        my $secs = $self->{utc_rd_secs}
+            + _seconds_as_integer( $deltas{seconds}, 0 );
+
+        # Normalizing the nanoseconds can move the seconds by one in either direction. That code
+        # uses integer math, which wraps around without telling us, so we have to leave room for
+        # this before we call it.
+        $self->{utc_rd_secs} = _seconds_as_integer(
+            $secs, $deltas{nanoseconds} ? 1 : 0,
+            'total'
+        );
 
         if ( $deltas{nanoseconds} ) {
             $self->{rd_nanosecs} += $deltas{nanoseconds};
@@ -1950,6 +1964,96 @@ sub _add_duration {
     %$self = %$new;
 
     return $self;
+}
+
+{
+    my $max = ~0 >> 1;
+    my $min = -$max - 1;
+
+    # This is one more than $max. Perl stores it as an unsigned integer, so it is still exact.
+    my $limit = $max + 1;
+
+    # We use integer division so that this is exact. Floating point division is not exact for
+    # numbers this big.
+    my $max_minutes = do {
+        use integer;
+        $max / 60;
+    };
+
+    # If the minutes are too big, then multiplying them by 60 gives a number that does not fit
+    # in an integer. Perl may then round that number to one that does fit, so we cannot check the
+    # result of the multiplication. We have to check the minutes first.
+    sub _minutes_as_integer_seconds {
+        my $minutes = shift;
+
+        _croak_for_too_many_seconds("$minutes minutes")
+            unless $minutes <= $max_minutes && $minutes >= -$max_minutes;
+
+        my $int = do {
+            use integer;
+            $minutes + 0;
+        };
+
+        # We do not support fractional minutes, but we keep doing the same math as before for
+        # them so that we do not change what existing code gets.
+        return $minutes * 60 unless $int == $minutes;
+
+        # The minutes may be a large floating point number. Multiplying integers avoids the
+        # rounding we would get from multiplying that.
+        use integer;
+        return $int * 60;
+    }
+
+    # The code that normalizes seconds works with integers. If we give it a number that is too
+    # big, then Perl converts it to some other integer and we quietly end up with the wrong
+    # datetime. It is better to die, since there is no right answer we can give.
+    #
+    # The margin is how far the seconds might still move after this check.
+    #
+    # The last argument is true when the seconds are the datetime's new total and not the
+    # duration's own seconds. We say which one it is in the error, since the total is not a
+    # number that the caller gave us.
+    #
+    # This returns the seconds as an integer when they are a whole number, so that later math
+    # with them is exact.
+    sub _seconds_as_integer {
+        my $seconds  = shift;
+        my $margin   = shift;
+        my $is_total = shift;
+
+        # The seconds may be a floating point number here. When Perl compares a floating point
+        # number to an integer, it can turn the integer into a floating point number first, and
+        # that rounds integers this big. These two comparisons are written so that the rounding
+        # cannot change the answer. Comparing with "$seconds <= $max" would not be safe.
+        _croak_for_too_many_seconds(
+            $is_total ? "a total of $seconds seconds" : "$seconds seconds" )
+            unless $seconds < $limit && $seconds >= $min;
+
+        # Now we know the seconds fit in an integer, so we can turn them into one. Then the checks
+        # against the margin compare two integers, which is always exact.
+        my $int = do {
+            use integer;
+            $seconds + 0;
+        };
+
+        # A margin is only used for the total, and only when there are nanoseconds. The total
+        # fits here, so the error has to say that the nanoseconds are what may push it too far.
+        _croak_for_too_many_seconds(
+            "a total of $int seconds plus nanoseconds")
+            unless $int <= $max - $margin && $int >= $min + $margin;
+
+        # We do not support fractional seconds, but we return them as they are so that we do not
+        # change what existing code gets.
+        return $int == $seconds ? $int : $seconds;
+    }
+}
+
+sub _croak_for_too_many_seconds {
+    my $amount = shift;
+
+    Carp::croak(
+        "Cannot add or subtract this duration because the number of seconds is too large for this Perl to handle as an integer: $amount"
+    );
 }
 
 sub _compare_overload {
@@ -2578,6 +2682,11 @@ bounds are based on your Perl's integer size (C<$Config{ivsize}>).
 The limit on 32-bit systems is around 2^29 days, which gets you to year
 (+/-)1,469,903. On a 64-bit system you get 2^62 days, to year
 (+/-)12,626,367,463,883,278 (12.626 quadrillion).
+
+The number of seconds within a day is also handled as an integer during date
+math. If you try to add or subtract a duration with so many seconds or minutes
+that the number of seconds does not fit in an integer, then the method throws
+an exception and the object is left unchanged.
 
 =head1 METHODS
 
