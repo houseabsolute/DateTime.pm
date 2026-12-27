@@ -18,42 +18,42 @@ sub _normalize_tai_seconds {
     # presence of use integer !
     use integer;
 
-    my $adj;
-
-    if ( $_[2] < 0 ) {
-        $adj = ( $_[2] - 86399 ) / 86400;
-    }
-    else {
-        $adj = $_[2] / 86400;
+    # We need the division to round down, but under "use integer" it may truncate towards zero.
+    # Adjusting the remainder like this avoids the overflow we would get for values near the
+    # smallest possible integer if we subtracted from the seconds before dividing.
+    my $adj = $_[2] / 86400;
+    my $rem = $_[2] % 86400;
+    if ( $rem < 0 ) {
+        $adj--;
+        $rem += 86400;
     }
 
     $_[1] += $adj;
 
-    $_[2] -= $adj * 86400;
+    $_[2] = $rem;
 }
 
 sub _normalize_leap_seconds {
 
     # args: 0 => days, 1 => seconds
-    my $delta_days;
-
     use integer;
 
     # rough adjust - can adjust many days
-    if ( $_[2] < 0 ) {
-        $delta_days = ( $_[2] - 86399 ) / 86400;
-    }
-    else {
-        $delta_days = $_[2] / 86400;
+    #
+    # See the comment in _normalize_tai_seconds for why we do the division this way.
+    my $delta_days = $_[2] / 86400;
+    my $rem        = $_[2] % 86400;
+    if ( $rem < 0 ) {
+        $delta_days--;
+        $rem += 86400;
     }
 
     my $new_day = $_[1] + $delta_days;
-    my $delta_seconds
-        = ( 86400 * $delta_days )
-        + DateTime::LeapSecond::leap_seconds($new_day)
-        - DateTime::LeapSecond::leap_seconds( $_[1] );
 
-    $_[2] -= $delta_seconds;
+    $_[2]
+        = $rem
+        - (   DateTime::LeapSecond::leap_seconds($new_day)
+            - DateTime::LeapSecond::leap_seconds( $_[1] ) );
     $_[1] = $new_day;
 
     # fine adjust - up to 1 day

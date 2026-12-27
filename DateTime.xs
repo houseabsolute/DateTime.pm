@@ -210,15 +210,30 @@ _normalize_tai_seconds(self, days, secs)
             IV d = SvIV(days);
             IV s = SvIV(secs);
             IV adj;
+            IV rem;
 
-            if (s < 0) {
-                adj = (s - (SECONDS_PER_DAY - 1)) / SECONDS_PER_DAY;
-            } else {
-                adj = s / SECONDS_PER_DAY;
+            adj = s / SECONDS_PER_DAY;
+            rem = s % SECONDS_PER_DAY;
+            /* We need the division to round down, but C either truncates
+               towards zero or leaves it up to the compiler. Adjusting the
+               remainder like this avoids the overflow we would get for
+               values near IV_MIN if we subtracted from s before dividing or
+               multiplied adj back out afterwards. */
+            if (rem < 0) {
+                adj--;
+                rem += SECONDS_PER_DAY;
+            }
+
+            /* If the day would not fit in an IV there is no sane answer, so
+               we leave the values alone rather than overflowing, which is
+               undefined behavior for signed integers. */
+            if ((adj > 0 && d > IV_MAX - adj)
+                || (adj < 0 && d < IV_MIN - adj)) {
+                XSRETURN_EMPTY;
             }
 
             d += adj;
-            s -= adj * SECONDS_PER_DAY;
+            s = rem;
 
             sv_setiv(days, (IV) d);
             sv_setiv(secs, (IV) s);

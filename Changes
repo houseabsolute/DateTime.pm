@@ -7,6 +7,9 @@
   constant time, as it always did in the pure Perl implementation. Code that passes untrusted input
   as a duration was exposed to this. Reported by @mstevens (Michael
   Stevens). https://github.com/houseabsolute/DateTime.pm/security/advisories/GHSA-3295-3w8j-pg72
+- Fixed wrong results from the code that normalizes seconds when the number of seconds was within
+  one day of the smallest integer Perl can store. This affected both the XS and pure Perl
+  implementations. In the XS code this was also undefined behavior in C.
 
 
 1.68   2026-10-29

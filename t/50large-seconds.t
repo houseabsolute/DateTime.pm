@@ -13,7 +13,7 @@ use DateTime;
 # is running.
 SKIP:
 {
-    skip 'These tests require a perl with 64-bit integers', 4
+    skip 'These tests require a perl with 64-bit integers', 6
         unless $Config{ivsize} >= 8;
 
     my $days = 10_000_000_000;
@@ -39,6 +39,27 @@ SKIP:
             [ ( $dt->utc_rd_values )[ 0, 1 ] ],
             [ $start_days + $sign * $days, $start_secs + $leaps ],
             "adding $sign * $days days as seconds gives the right day and second"
+        );
+    }
+
+    # Values this close to the smallest 64-bit integer used to overflow during normalization. The
+    # expected numbers come from dividing with arbitrary precision integers and rounding down. The
+    # second of the day is 27 higher with leap seconds because we go back across all of them. As
+    # above, a new leap second will change that number.
+    my $near_min = -9_223_372_036_854_775_807 + 9;
+    for my $test (
+        [ _normalize_tai_seconds  => 30602 ],
+        [ _normalize_leap_seconds => 30629 ],
+    ) {
+        my ( $method, $expect_secs ) = @{$test};
+
+        # This is 2020-01-01.
+        my ( $d, $s ) = ( 737425, $near_min );
+        DateTime->$method( $d, $s );
+        is_deeply(
+            [ $d,                   $s ],
+            [ -106_751_990_429_876, $expect_secs ],
+            "$method gives the right answer for seconds near the smallest integer"
         );
     }
 }
