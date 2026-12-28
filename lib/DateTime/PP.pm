@@ -277,6 +277,13 @@ my @subs = qw(
 for my $sub (@subs) {
     ## no critic (TestingAndDebugging::ProhibitNoStrict)
     no strict 'refs';
+
+    # DateTime only loads this module when it does not have these subs yet. But other code can
+    # load this module by name after the XS code is in place, for example a test that loads
+    # every module in the distribution. Then we replace the XS subs, and Perl warns twice for
+    # each one.
+    ## no critic (TestingAndDebugging::ProhibitNoWarnings)
+    no warnings qw( redefine prototype );
     *{ 'DateTime::' . $sub } = __PACKAGE__->can($sub);
 }
 

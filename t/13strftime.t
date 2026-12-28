@@ -11,14 +11,7 @@ use DateTime::Locale;
 
 undef $ENV{PERL_DATETIME_DEFAULT_TZ};
 
-for my $o (
-    Test::Builder->new->output,
-    Test::Builder->new->failure_output,
-    Test::Builder->new->todo_output
-) {
-
-    binmode $o, ':encoding(UTF-8)' or die $!;
-}
+use_utf8_for_test_output();
 
 test_strftime_for_locale( 'en-US', en_tests() );
 test_strftime_for_locale( 'de',    de_tests() );
@@ -343,6 +336,10 @@ sub test_strftime_for_locale {
     subtest(
         $locale,
         sub {
+            # Old versions of Test::Builder reopen the output handles each time a subtest starts,
+            # and that drops the encoding we set on them.
+            use_utf8_for_test_output();
+
             for my $fmt ( sort { lc $a cmp lc $b } keys %{$tests} ) {
                 is(
                     $dt->strftime($fmt),
@@ -352,6 +349,21 @@ sub test_strftime_for_locale {
             }
         }
     );
+}
+
+sub use_utf8_for_test_output {
+    for my $o (
+        Test::Builder->new->output,
+        Test::Builder->new->failure_output,
+        Test::Builder->new->todo_output
+    ) {
+
+        # Newer versions of Test::Builder keep the layer. Adding it a second time would encode
+        # the output twice.
+        next if grep {/\Aencoding/} PerlIO::get_layers($o);
+
+        binmode $o, ':encoding(UTF-8)' or die $!;
+    }
 }
 
 sub en_tests {
