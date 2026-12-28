@@ -2679,9 +2679,14 @@ Internally, dates are represented the number of days before or after
 0001-01-01. This is stored as an integer, meaning that the upper and lower
 bounds are based on your Perl's integer size (C<$Config{ivsize}>).
 
-The limit on 32-bit systems is around 2^29 days, which gets you to year
-(+/-)1,469,903. On a 64-bit system you get 2^62 days, to year
-(+/-)12,626,367,463,883,278 (12.626 quadrillion).
+The largest year is your Perl's largest integer divided by 400, and the
+smallest year is the negative of that. With 32-bit integers this is year
+(+/-)5,368,709. With 64-bit integers it is year (+/-)23,058,430,092,136,939
+(23.058 quadrillion).
+
+If you try to create an object with a year outside of this range, or if date
+math produces one, then the method throws an exception. When date math fails
+this way the object is left unchanged.
 
 The number of seconds within a day is also handled as an integer during date
 math. If you try to add or subtract a duration with so many seconds or minutes

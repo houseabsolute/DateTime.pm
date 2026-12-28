@@ -17,6 +17,17 @@
 - Fixed adding or subtracting a large number of seconds or minutes given as a floating point number,
   like `$dt->add( seconds => 1e18 )`. This could produce a time of day that was off by a few
   seconds or minutes because of floating point rounding.
+- Fixed integer overflows and out of bounds reads in the XS code that turns a day count into a year,
+  month, and day. Creating a `DateTime` with a year above roughly 6.3 quadrillion on a 64-bit Perl
+  gave a nonsense date, and the XS code read past the ends of its internal tables of month lengths.
+  This was well inside the range of years that the documentation said was supported. The pure Perl
+  code gave the same nonsense dates. Both now work for the whole supported range. Reported by
+  @mstevens (Michael Stevens).
+  https://github.com/houseabsolute/DateTime.pm/security/advisories/GHSA-25fc-ffxx-q587
+- The supported range of years is now enforced. It is the largest integer divided by 400, which is
+  (+/-)23,058,430,092,136,939 with 64-bit integers and (+/-)5,368,709 with 32-bit integers. Creating
+  an object outside this range, or doing date math that leaves it, now throws an exception instead
+  of quietly producing a wrong date.
 
 
 1.68   2026-10-29

@@ -22,6 +22,17 @@
 
 #define SECONDS_PER_DAY     86400
 
+/* These are the largest values that _ymd2rd accepts. They are chosen so that
+   none of the math in that function can overflow. A year is a bit more than
+   365 days, so years up to IV_MAX / 400 use at most 92% of the range of an
+   IV as days. That leaves room for the day. The month limit only has to keep
+   the month math itself from overflowing, because we check the year again
+   after the month has been folded into it. It is large enough to get from
+   the lowest year we support to the highest by adding months. */
+#define MAX_YEAR  (IV_MAX / 400)
+#define MAX_MONTH (IV_MAX / 16)
+#define MAX_DAY   (IV_MAX / 32)
+
 const int PREVIOUS_MONTH_DOY[12] =  { 0,
                                       31,
                                       59,
@@ -57,6 +68,46 @@ _real_is_leap_year(IV y) {
 }
 
 
+/* This turns an SV into an IV, and croaks unless it is between -max and max.
+   We cannot let the XS typemap do the conversion and check the IV afterwards.
+   Perl turns a number that is too big for an IV into some other IV, such as
+   -1, and that would pass the check. max must be small enough that max as an
+   NV is still well inside the range of an IV. */
+static IV
+dt_iv_in_range(pTHX_ SV* sv, IV max, const char* name) {
+    IV iv;
+
+    /* We look at the value more than once, so we run any magic, such as a
+       tied variable's FETCH, just once up front. */
+    SvGETMAGIC(sv);
+
+    /* An undefined value is 0, as it always was. We skip the NV check for it
+       so that the caller gets one warning about it and not two. */
+    if (SvOK(sv)) {
+        NV nv = SvNV_nomg(sv);
+
+        /* This is written so that NaN fails the check. Turning max into an
+           NV may round it up a little, so this check alone is not exact.
+           All it has to do is tell us that the value fits in an IV. */
+        if (!(nv >= -(NV)max && nv <= (NV)max)) {
+            croak("%s %" SVf " is out of the range that DateTime supports",
+                  name, SVfARG(sv));
+        }
+    }
+
+    /* We take the IV from the SV and not from the NV above, because an
+       integer or a string of digits can hold more digits than an NV can. */
+    iv = SvIV_nomg(sv);
+
+    if (iv > max || iv < -max) {
+        croak("%s %" SVf " is out of the range that DateTime supports",
+              name, SVfARG(sv));
+    }
+
+    return iv;
+}
+
+
 MODULE = DateTime       PACKAGE = DateTime
 
 PROTOTYPES: ENABLE
@@ -77,12 +128,21 @@ _rd2ymd(self, d, extra = 0)
     PPCODE:
         rd_days = d;
 
-        d += MARCH_1;
-
-        if (d <= 0) {
-            yadj = -1 * (((-1 * d) / DAYS_PER_400_YEARS) + 1);
-            d -= yadj * DAYS_PER_400_YEARS;
+        /* We take out all the whole 400 year cycles first, so that d is
+           small for the rest of the math. The math below multiplies d by 4
+           and by 12, which overflows for large values if we do not do this.
+           That overflow used to give us a month outside of 1-12, which we
+           then used as an index into the arrays of month lengths. */
+        yadj = d / DAYS_PER_400_YEARS;
+        d = d % DAYS_PER_400_YEARS;
+        /* We need the division to round down, but C either truncates towards
+           zero or leaves it up to the compiler. */
+        if (d < 0) {
+            yadj--;
+            d += DAYS_PER_400_YEARS;
         }
+
+        d += MARCH_1;
 
         /* c is century */
         c =  ((d * 4) - 1) / DAYS_PER_400_YEARS;
@@ -127,15 +187,22 @@ _rd2ymd(self, d, extra = 0)
         }
 
 void
-_ymd2rd(self, y, m, d)
-    IV y;
-    IV m;
-    IV d;
+_ymd2rd(self, y_sv, m_sv, d_sv)
+    SV* y_sv;
+    SV* m_sv;
+    SV* d_sv;
 
     PREINIT:
+        IV y, m, d;
         IV adj;
 
     PPCODE:
+        /* Outside of these limits the math below overflows, which is
+           undefined behavior in C and gives us a nonsense date. */
+        y = dt_iv_in_range(aTHX_ y_sv, MAX_YEAR, "Year");
+        m = dt_iv_in_range(aTHX_ m_sv, MAX_MONTH, "Month");
+        d = dt_iv_in_range(aTHX_ d_sv, MAX_DAY, "Day");
+
         if (m <= 2) {
             adj = (14 - m) / 12;
             y -= adj;
@@ -144,6 +211,18 @@ _ymd2rd(self, y, m, d)
             adj = (m - 3) / 12;
             y += adj;
             m -= 12 * adj;
+        }
+
+        /* The month can move the year, so we have to check the year again.
+           We allow one more year here because January and February are
+           treated as the last months of the year before. Without that, we
+           would reject those two months in the lowest year we support. At
+           the other end, date math asks for day 0 of the month after
+           December of the highest year, to find the last day of December.
+           This means we accept a few months outside of the supported years.
+           The math is still safe for those, and DateTime->new rejects them. */
+        if (y > MAX_YEAR + 1 || y < -MAX_YEAR - 1) {
+            croak("Year %" IVdf " is out of the range that DateTime supports", y);
         }
 
         if (y < 0) {

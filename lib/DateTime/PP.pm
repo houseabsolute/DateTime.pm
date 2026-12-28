@@ -26,6 +26,22 @@ my @EndOfLastMonthDayOfYear;
 my @EndOfLastMonthDayOfLeapYear = @EndOfLastMonthDayOfYear;
 $EndOfLastMonthDayOfLeapYear[$_]++ for 2 .. 11;
 
+# These are the largest values that _ymd2rd accepts. They are chosen so that none of the math in
+# that function can overflow. A year is a bit more than 365 days, so years up to the largest
+# integer divided by 400 use at most 92% of the range of an integer as days. That leaves room for
+# the day. The month limit only has to keep the month math itself from overflowing, because we
+# check the year again after the month has been folded into it. It is large enough to get from
+# the lowest year we support to the highest by adding months.
+my ( $MaxYear, $MaxMonth, $MaxDay );
+{
+    my $max_int = ~0 >> 1;
+
+    use integer;
+    $MaxYear  = $max_int / 400;
+    $MaxMonth = $max_int / 16;
+    $MaxDay   = $max_int / 32;
+}
+
 ## no critic (Subroutines::ProhibitUnusedPrivateSubroutines)
 sub _time_as_seconds {
     shift;
@@ -46,16 +62,22 @@ sub _rd2ymd {
     my $d  = shift;
     my $rd = $d;
 
-    my $yadj = 0;
     my ( $c, $y, $m );
 
-    # add 306 days to make relative to Mar 1, 0
-    if ( ( $d += 306 ) <= 0 ) {
+    # We take out all the whole 400 year cycles first, so that $d is small for the rest of the
+    # math. The math below multiplies $d by 4 and by 12, which overflows for large values if we do
+    # not do this, and that gives us a nonsense date.
+    my $yadj = $d / 146097;
+    $d = $d % 146097;
 
-        # avoid ambiguity in C division of negatives
-        $yadj = -( -$d / 146097 + 1 );
-        $d -= $yadj * 146097;
+    # We need the division to round down, but under "use integer" it may truncate towards zero.
+    if ( $d < 0 ) {
+        $yadj--;
+        $d += 146097;
     }
+
+    # add 306 days to make relative to Mar 1, 0
+    $d += 306;
 
     $c = ( $d * 4 - 1 )
         / 146097;    # calc # of centuries $d is after 29 Feb of yr 0
@@ -74,15 +96,12 @@ sub _rd2ymd {
     }
 
     if ( $_[0] ) {
-        my $dow;
 
-        if ( $rd < -6 ) {
-            $dow = ( $rd + 6 ) % 7;
-            $dow += $dow ? 8 : 1;
-        }
-        else {
-            $dow = ( ( $rd + 6 ) % 7 ) + 1;
-        }
+        # We take the remainder before we do anything else with $rd, because adding to it first
+        # overflows for the largest day numbers. Under "use integer" the remainder can be
+        # negative.
+        my $dow = $rd % 7;
+        $dow += 7 if $dow <= 0;
 
         my $doy = $class->_end_of_last_month_day_of_year( $y, $m );
 
@@ -112,6 +131,11 @@ sub _ymd2rd {
     my ( $y, $m, $d ) = @_;
     my $adj;
 
+    # Outside of these limits the math below overflows and gives us a nonsense date.
+    _check_in_range( 'Year',  $y, $MaxYear );
+    _check_in_range( 'Month', $m, $MaxMonth );
+    _check_in_range( 'Day',   $d, $MaxDay );
+
     # make month in range 3..14 (treat Jan & Feb as months 13..14 of
     # prev year)
     if ( $m <= 2 ) {
@@ -122,6 +146,14 @@ sub _ymd2rd {
         $y += ( $adj = ( $m - 3 ) / 12 );
         $m -= 12 * $adj;
     }
+
+    # The month can move the year, so we have to check the year again. We allow one more year
+    # here because January and February are treated as the last months of the year before.
+    # Without that, we would reject those two months in the lowest year we support. At the other
+    # end, date math asks for day 0 of the month after December of the highest year, to find the
+    # last day of December. This means we accept a few months outside of the supported years. The
+    # math is still safe for those, and DateTime->new rejects them.
+    _check_in_range( 'Year', $y, $MaxYear + 1 );
 
     # make year positive (oh, for a use integer 'sane_div'!)
     if ( $y < 0 ) {
@@ -140,6 +172,29 @@ sub _ymd2rd {
         + $y % 100 * 1461 / 4
         + ( $y / 100 * 36524 + $y / 400 )
         - 306;
+}
+
+sub _check_in_range {
+    my ( $name, $value, $max ) = @_;
+
+    # An undefined value is treated as 0 by the math in the caller, as it always was. We return
+    # early so that the checks here do not add warnings about it.
+    return unless defined $value;
+
+    # The value may be a floating point number. When Perl compares that to an integer it may
+    # round the integer, so this first check is not exact. All it has to do is make sure that the
+    # value fits in an integer. Then we turn it into one and compare integers, which is exact.
+    if ( $value <= $max && $value >= -$max ) {
+        my $int = do {
+            use integer;
+            $value + 0;
+        };
+
+        return if $int <= $max && $int >= -$max;
+    }
+
+    require Carp;
+    Carp::croak("$name $value is out of the range that DateTime supports");
 }
 
 sub _seconds_as_components {
