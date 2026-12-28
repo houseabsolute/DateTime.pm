@@ -1,5 +1,7 @@
 {{$NEXT}}
 
+1.69   2026-12-28
+
 - Fixed a denial of service issue in the XS code. Adding or subtracting a very large number of
   seconds to or from a non-floating datetime took time proportional to the number of seconds,
   because the code that handles leap seconds walked forward or backward one day at a time. A single

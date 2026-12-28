@@ -4,7 +4,7 @@ DateTime - A date and time object for Perl
 
 # VERSION
 
-version 1.68
+version 1.69
 
 # SYNOPSIS
 
@@ -201,9 +201,19 @@ Internally, dates are represented the number of days before or after
 0001-01-01. This is stored as an integer, meaning that the upper and lower
 bounds are based on your Perl's integer size (`$Config{ivsize}`).
 
-The limit on 32-bit systems is around 2^29 days, which gets you to year
-(+/-)1,469,903. On a 64-bit system you get 2^62 days, to year
-(+/-)12,626,367,463,883,278 (12.626 quadrillion).
+The largest year is your Perl's largest integer divided by 400, and the
+smallest year is the negative of that. With 32-bit integers this is year
+(+/-)5,368,709. With 64-bit integers it is year (+/-)23,058,430,092,136,939
+(23.058 quadrillion).
+
+If you try to create an object with a year outside of this range, or if date
+math produces one, then the method throws an exception. When date math fails
+this way the object is left unchanged.
+
+The number of seconds within a day is also handled as an integer during date
+math. If you try to add or subtract a duration with so many seconds or minutes
+that the number of seconds does not fit in an integer, then the method throws
+an exception and the object is left unchanged.
 
 # METHODS
 
@@ -373,6 +383,11 @@ the epoch value.
 
 If the epoch value is a non-integral value, it will be rounded to nearest
 microsecond.
+
+If the epoch value is too large or too small for Perl's `gmtime` to handle,
+this method throws an exception. The exact limits depend on your platform and
+your version of Perl. Before Perl 5.12, `gmtime` could quietly return the
+wrong date for a value outside its range, and this method cannot detect that.
 
 By default, the returned object will be in the UTC time zone.
 
@@ -2055,6 +2070,10 @@ The following patterns are allowed in the format string given to the `$dt->strft
         %9N   nanoseconds  (9 digits)
 
     This value will always be rounded down to the nearest integer.
+
+    You can ask for more than 9 digits, up to 100. Since a `DateTime` object only
+    stores nanoseconds, every digit after the ninth is a zero. A pattern that asks
+    for more than 100 digits throws an exception.
 
 - %p
 
