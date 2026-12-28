@@ -1,6 +1,7 @@
 use strict;
 use warnings;
 
+use Scalar::Util qw( refaddr );
 use Test::More;
 
 use DateTime;
@@ -208,6 +209,47 @@ my $neg_as_string = $neginf . q{};
         DateTime::Locale->load('en_US')->datetime_format_long(),
         'fake locale returns same format as en_US'
     );
+}
+
+# Every call to new used to return the same object, so a change to one infinite object changed
+# every infinite object of that class in the process.
+{
+    my %new_for = (
+        'DateTime::Infinite::Future' => $posinf,
+        'DateTime::Infinite::Past'   => $neginf,
+    );
+
+    for my $class ( sort keys %new_for ) {
+        my $first = $class->new;
+        isnt(
+            refaddr( $class->new ), refaddr($first),
+            "$class->new returns a different object each time"
+        );
+
+        $first->set_locale('fr');
+        is(
+            $first->locale->id, 'fr',
+            "can set the locale of one $class object"
+        );
+        is(
+            $class->new->locale->id, 'infinite',
+            "setting the locale of one $class object does not change later ones"
+        );
+
+        # Adding an infinite duration of the other sign turns the object into the other class.
+        $first->add( seconds => -1 * $new_for{$class} );
+        isnt(
+            ref $first, $class,
+            "adding an opposite infinite duration to a $class object changes its class"
+        );
+
+        my $later = $class->new;
+        isa_ok( $later, $class, "an object made by $class->new after that" );
+        is(
+            $later->stringify, $new_for{$class} . q{},
+            "an object made by $class->new after that has the right value"
+        );
+    }
 }
 
 done_testing();

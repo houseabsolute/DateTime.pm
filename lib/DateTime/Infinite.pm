@@ -80,23 +80,7 @@ use warnings;
 
 use parent qw(DateTime::Infinite);
 
-{
-    my $Pos = bless {
-        utc_rd_days   => DateTime::INFINITY,
-        utc_rd_secs   => DateTime::INFINITY,
-        local_rd_days => DateTime::INFINITY,
-        local_rd_secs => DateTime::INFINITY,
-        rd_nanosecs   => DateTime::INFINITY,
-        tz            => DateTime::TimeZone->new( name => 'floating' ),
-        locale        => FakeLocale->instance,
-        },
-        __PACKAGE__;
-
-    $Pos->_calc_utc_rd;
-    $Pos->_calc_local_rd;
-
-    sub new {$Pos}
-}
+sub new { return __PACKAGE__->_new_infinite(DateTime::INFINITY) }
 
 package DateTime::Infinite::Past;
 
@@ -105,22 +89,32 @@ use warnings;
 
 use parent qw(DateTime::Infinite);
 
-{
-    my $Neg = bless {
-        utc_rd_days   => DateTime::NEG_INFINITY,
-        utc_rd_secs   => DateTime::NEG_INFINITY,
-        local_rd_days => DateTime::NEG_INFINITY,
-        local_rd_secs => DateTime::NEG_INFINITY,
-        rd_nanosecs   => DateTime::NEG_INFINITY,
+sub new { return __PACKAGE__->_new_infinite(DateTime::NEG_INFINITY) }
+
+package DateTime::Infinite;
+
+# We make a new object every time because these objects can be changed, for example with
+# set_locale or by adding an infinite duration. A shared object would let a change made by one
+# caller show up for every other caller in the process.
+sub _new_infinite {
+    my $class = shift;
+    my $value = shift;
+
+    my $self = bless {
+        utc_rd_days   => $value,
+        utc_rd_secs   => $value,
+        local_rd_days => $value,
+        local_rd_secs => $value,
+        rd_nanosecs   => $value,
         tz            => DateTime::TimeZone->new( name => 'floating' ),
         locale        => FakeLocale->instance,
         },
-        __PACKAGE__;
+        $class;
 
-    $Neg->_calc_utc_rd;
-    $Neg->_calc_local_rd;
+    $self->_calc_utc_rd;
+    $self->_calc_local_rd;
 
-    sub new {$Neg}
+    return $self;
 }
 
 package    # hide from PAUSE
@@ -219,6 +213,9 @@ This module provides two L<DateTime> subclasses, C<DateTime::Infinite::Future>
 and C<DateTime::Infinite::Past>.
 
 The objects are always in the "floating" timezone, and this cannot be changed.
+
+Each call to C<new> returns a new object, so changing one object, for example
+by calling C<set_locale> on it, does not affect any other object.
 
 =head1 BUGS
 

@@ -28,6 +28,12 @@
   (+/-)23,058,430,092,136,939 with 64-bit integers and (+/-)5,368,709 with 32-bit integers. Creating
   an object outside this range, or doing date math that leaves it, now throws an exception instead
   of quietly producing a wrong date.
+- `DateTime::Infinite::Future->new` and `DateTime::Infinite::Past->new` now return a new object
+  every time. Before this, each class returned the same object from every call. Since these objects
+  can be changed, a change made in one place showed up everywhere else in the process. For example,
+  calling `set_locale` on one changed the locale of all of them, and adding a negative infinite
+  duration to a `Future` object turned every later `DateTime::Infinite::Future->new` into a `Past`
+  object. Reported by @mstevens (Michael Stevens). GH #157.
 
 
 1.68   2026-10-29
