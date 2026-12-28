@@ -1,6 +1,7 @@
 use strict;
 use warnings;
 
+use Config;
 use Test::More;
 use Test::Fatal;
 
@@ -241,6 +242,58 @@ undef $ENV{PERL_DATETIME_DEFAULT_TZ};
             qq{'$test' is not a valid epoch value}
         );
     }
+}
+
+# These are too big or too small for gmtime to handle. We used to carry on with the empty list it
+# returned, which gave an object for 1899-12-31 no matter what the epoch was.
+SKIP:
+{
+    # Before 5.12 Perl used the system's gmtime, which could quietly return the wrong date for
+    # these, depending on the platform.
+    skip 'These tests require Perl 5.12 or newer', 8
+        unless $] >= 5.012;
+
+    for my $epoch ( 1e30, -1e30, 1e300, -1e300 ) {
+        my @warnings;
+        local $SIG{__WARN__} = sub { push @warnings, @_ };
+
+        like(
+            exception { DateTime->from_epoch( epoch => $epoch ) },
+            qr/\AThe epoch value \S+ is out of the range that gmtime can handle/,
+            "from_epoch dies for an epoch of $epoch"
+        );
+        is_deeply(
+            \@warnings, [],
+            "from_epoch does not warn for an epoch of $epoch"
+        );
+    }
+}
+
+SKIP:
+{
+    skip 'These tests require Perl 5.12 or newer and 64-bit integers', 3
+        unless $] >= 5.012 && $Config{ivsize} >= 8;
+
+    # This is the smallest epoch that gmtime accepts. For this epoch, and for about 1900 years
+    # after it, gmtime returns a year that has wrapped around to a large positive number.
+    my $min = -67_768_100_567_755_200;
+    like(
+        exception { DateTime->from_epoch( epoch => $min ) },
+        qr/\AThe epoch value -\d+ is out of the range that gmtime can handle/,
+        'from_epoch dies when gmtime returns a year that has wrapped around'
+    );
+
+    # These are the first and last epochs for which gmtime gives the right answer.
+    is(
+        DateTime->from_epoch( epoch => -67_768_040_609_740_800 )->epoch,
+        -67_768_040_609_740_800,
+        'from_epoch works for the smallest epoch that gmtime handles correctly'
+    );
+    is(
+        DateTime->from_epoch( epoch => 67_767_976_233_316_800 )->epoch,
+        67_767_976_233_316_800,
+        'from_epoch works for the largest epoch that gmtime handles'
+    );
 }
 
 done_testing();

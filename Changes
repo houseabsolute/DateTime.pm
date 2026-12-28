@@ -38,6 +38,9 @@
   Before this, the extra digits came from floating point math and were wrong. It also now throws an
   exception when asked for more than 100 digits. Before this, a short pattern like `%500000000N`
   produced a string of 500 million characters. Reported by @mstevens (Michael Stevens). GH #158.
+- `DateTime->from_epoch` now throws an exception when the epoch is too large or too small for
+  Perl's `gmtime` to handle. Before this, it quietly returned an object for 1899-12-31. Reported by
+  @mstevens (Michael Stevens). GH #159.
 
 
 1.68   2026-10-29

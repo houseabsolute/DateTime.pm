@@ -495,6 +495,10 @@ sub _calc_local_components {
 
         my %args;
 
+        # We keep this for error messages, because the code below changes the epoch when it has
+        # a fractional part.
+        my $original_epoch = $p{epoch};
+
         # This does two things. First, if given a negative non-integer epoch,
         # it will round the epoch _down_ to the next second and then adjust
         # the nanoseconds to be positive. In other words, -0.5 corresponds to
@@ -523,10 +527,26 @@ sub _calc_local_components {
             $args{nanosecond} = floor( $nano * 1E6 + 0.5 ) * 1E3;
         }
 
-        # Note, for very large negative values this may give a
-        # blatantly wrong answer.
-        @args{qw( second minute hour day month year )}
-            = ( gmtime( $p{epoch} ) )[ 0 .. 5 ];
+        # When the epoch is too large or too small for gmtime to handle, it returns an empty
+        # list. If we carried on with that, we would quietly make an object for a date that has
+        # nothing to do with the epoch we were given. Perl warns about this as well, but we do
+        # not need that warning when we are about to die.
+        my @gmtime = do {
+            ## no critic (TestingAndDebugging::ProhibitNoWarnings)
+            no warnings 'overflow';
+            gmtime( $p{epoch} );
+        };
+
+        # Near its lower limit gmtime can also return a year that has wrapped around to a large
+        # positive number. The year it returns counts from 1900, so 70 is 1970, the year of epoch
+        # 0. A negative epoch must give a year before that and any other epoch must not.
+        Carp::croak(
+            "The epoch value $original_epoch is out of the range that gmtime can handle"
+            )
+            unless @gmtime
+            && ( $p{epoch} < 0 ? $gmtime[5] < 70 : $gmtime[5] >= 70 );
+
+        @args{qw( second minute hour day month year )} = @gmtime[ 0 .. 5 ];
         $args{year} += 1900;
         $args{month}++;
 
@@ -2894,6 +2914,11 @@ the epoch value.
 
 If the epoch value is a non-integral value, it will be rounded to nearest
 microsecond.
+
+If the epoch value is too large or too small for Perl's C<gmtime> to handle,
+this method throws an exception. The exact limits depend on your platform and
+your version of Perl. Before Perl 5.12, C<gmtime> could quietly return the
+wrong date for a value outside its range, and this method cannot detect that.
 
 By default, the returned object will be in the UTC time zone.
 
