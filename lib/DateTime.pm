@@ -1210,7 +1210,7 @@ sub jd { $_[0]->mjd + 2_400_000.5 }
                       : $2
                       ? ( $strftime_patterns{$2} ? $strftime_patterns{$2}->($self) : "\%$2" )
                       : $3
-                      ? $strftime_patterns{N}->($self, $3)
+                      ? $self->_format_nanosecs_for_strftime($3)
                       : ''  # this won't happen
                     )
                    /sgex;
@@ -1221,6 +1221,24 @@ sub jd { $_[0]->mjd + 2_400_000.5 }
         }
 
         return @r;
+    }
+}
+
+{
+    my $max_precision = 100;
+
+    # A short pattern like "%500000000N" would otherwise make us build a string of 500 million
+    # characters. We only store nine digits, so every digit after that is a zero, and nobody
+    # needs very many of those.
+    sub _format_nanosecs_for_strftime {
+        my $self      = shift;
+        my $precision = shift;
+
+        Carp::croak(
+            "The precision $precision for %N in a strftime pattern is more than the maximum of $max_precision"
+        ) if $precision > $max_precision;
+
+        return $self->_format_nanosecs($precision);
     }
 }
 
@@ -1441,6 +1459,16 @@ sub jd { $_[0]->mjd + 2_400_000.5 }
 sub _format_nanosecs {
     my $self      = shift;
     my $precision = @_ ? shift : 9;
+
+    # We only store nine digits, so every digit after the ninth is a zero. We add those as a
+    # string. The math below uses floating point numbers, which gives wrong digits once the
+    # result is too big for an integer. We still use that math for infinite objects, where it
+    # gives us the padded "Inf" that we have always returned.
+    if ( $precision > 9 && $self->is_finite ) {
+        return
+            sprintf( '%09u', $self->{rd_nanosecs} )
+            . ( '0' x ( $precision - 9 ) );
+    }
 
     my $exponent     = 9 - $precision;
     my $formatted_ns = floor(
@@ -4584,6 +4612,10 @@ The fractional seconds digits. Default is 9 digits (nanoseconds).
     %9N   nanoseconds  (9 digits)
 
 This value will always be rounded down to the nearest integer.
+
+You can ask for more than 9 digits, up to 100. Since a C<DateTime> object only
+stores nanoseconds, every digit after the ninth is a zero. A pattern that asks
+for more than 100 digits throws an exception.
 
 =item * %p
 

@@ -34,6 +34,10 @@
   calling `set_locale` on one changed the locale of all of them, and adding a negative infinite
   duration to a `Future` object turned every later `DateTime::Infinite::Future->new` into a `Past`
   object. Reported by @mstevens (Michael Stevens). GH #157.
+- The `%N` strftime pattern now gives correct output when asked for more than about 20 digits.
+  Before this, the extra digits came from floating point math and were wrong. It also now throws an
+  exception when asked for more than 100 digits. Before this, a short pattern like `%500000000N`
+  produced a string of 500 million characters. Reported by @mstevens (Michael Stevens). GH #158.
 
 
 1.68   2026-10-29
