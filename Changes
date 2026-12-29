@@ -5,6 +5,9 @@
   `DateTime->new( year => 23058430092136939 )` died saying that the year was out of range. This was
   caused by the extra precision of x87 floating point math. Reported by @pghmcfc (Paul Howarth).
   GH #160.
+- The exception for a year, month, or day that is out of range now includes the range that
+  DateTime supports, for example `Year 1e+30 is out of the range that DateTime supports
+  (-23058430092136939 to 23058430092136939)`. The range depends on the size of your Perl's integers.
 
 
 1.69   2026-12-28

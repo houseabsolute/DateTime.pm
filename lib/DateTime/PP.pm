@@ -153,7 +153,10 @@ sub _ymd2rd {
     # end, date math asks for day 0 of the month after December of the highest year, to find the
     # last day of December. This means we accept a few months outside of the supported years. The
     # math is still safe for those, and DateTime->new rejects them.
-    _check_in_range( 'Year', $y, $MaxYear + 1 );
+    #
+    # The error message gives the range of years we support, and not the wider range that this
+    # check allows, because the wider range is a detail of how this function is used.
+    _check_in_range( 'Year', $y, $MaxYear + 1, $MaxYear );
 
     # make year positive (oh, for a use integer 'sane_div'!)
     if ( $y < 0 ) {
@@ -175,7 +178,7 @@ sub _ymd2rd {
 }
 
 sub _check_in_range {
-    my ( $name, $value, $max ) = @_;
+    my ( $name, $value, $max, $max_for_message ) = @_;
 
     # An undefined value is treated as 0 by the math in the caller, as it always was. We return
     # early so that the checks here do not add warnings about it.
@@ -193,8 +196,14 @@ sub _check_in_range {
         return if $int <= $max && $int >= -$max;
     }
 
+    my $range = defined $max_for_message ? $max_for_message : $max;
+
+    # The message includes the range so that the caller can see what the limits are. They depend
+    # on the size of an integer, so they are not the same on every perl.
     require Carp;
-    Carp::croak("$name $value is out of the range that DateTime supports");
+    Carp::croak(
+        "$name $value is out of the range that DateTime supports (-$range to $range)"
+    );
 }
 
 sub _seconds_as_components {
