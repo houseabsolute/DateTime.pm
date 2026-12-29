@@ -11,3 +11,9 @@ jobs:
       dist: DateTime
       with-threads: true
       ref: v0
+      # DateTime has XS code, which can break in ways that depend on the CPU, and the default test
+      # matrix only covers x86-64 on Linux and Windows and ARM64 on macOS. For example, on 32-bit
+      # x86 gcc does floating point math with the x87 FPU, which keeps values in 80-bit registers.
+      # A number can then compare differently depending on whether it has been stored in memory as
+      # a 64-bit double. This broke the range checks in DateTime.xs on i686.
+      extra-platforms: linux-arm64 linux-i386 linux-s390x
