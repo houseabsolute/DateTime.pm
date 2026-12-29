@@ -1,5 +1,7 @@
 {{$NEXT}}
 
+1.70   2026-12-29
+
 - Fixed the check on the range of years, months, and days rejecting the largest and smallest
   supported years on 32-bit x86 systems where Perl has 64-bit integers. On those systems,
   `DateTime->new( year => 23058430092136939 )` died saying that the year was out of range. This was
