@@ -2034,8 +2034,10 @@ sub _add_duration {
     sub _minutes_as_integer_seconds {
         my $minutes = shift;
 
-        _croak_for_too_many_seconds("$minutes minutes")
-            unless $minutes <= $max_minutes && $minutes >= -$max_minutes;
+        _croak_for_too_many_seconds(
+            "$minutes minutes", -$max_minutes,
+            $max_minutes
+        ) unless $minutes <= $max_minutes && $minutes >= -$max_minutes;
 
         my $int = do {
             use integer;
@@ -2074,8 +2076,9 @@ sub _add_duration {
         # that rounds integers this big. These two comparisons are written so that the rounding
         # cannot change the answer. Comparing with "$seconds <= $max" would not be safe.
         _croak_for_too_many_seconds(
-            $is_total ? "a total of $seconds seconds" : "$seconds seconds" )
-            unless $seconds < $limit && $seconds >= $min;
+            $is_total ? "a total of $seconds seconds" : "$seconds seconds",
+            $min + $margin, $max - $margin
+        ) unless $seconds < $limit && $seconds >= $min;
 
         # Now we know the seconds fit in an integer, so we can turn them into one. Then the checks
         # against the margin compare two integers, which is always exact.
@@ -2087,8 +2090,9 @@ sub _add_duration {
         # A margin is only used for the total, and only when there are nanoseconds. The total
         # fits here, so the error has to say that the nanoseconds are what may push it too far.
         _croak_for_too_many_seconds(
-            "a total of $int seconds plus nanoseconds")
-            unless $int <= $max - $margin && $int >= $min + $margin;
+            "a total of $int seconds plus nanoseconds",
+            $min + $margin, $max - $margin
+        ) unless $int <= $max - $margin && $int >= $min + $margin;
 
         # We do not support fractional seconds, but we return them as they are so that we do not
         # change what existing code gets.
@@ -2096,11 +2100,15 @@ sub _add_duration {
     }
 }
 
+# The range is the smallest and largest amounts that would have worked. It is in the same unit as
+# the amount, which may be minutes.
 sub _croak_for_too_many_seconds {
     my $amount = shift;
+    my $min    = shift;
+    my $max    = shift;
 
     Carp::croak(
-        "Cannot add or subtract this duration because the number of seconds is too large for this Perl to handle as an integer: $amount"
+        "Cannot add or subtract this duration because the number of seconds is too large for this Perl to handle as an integer: $amount (the range is $min to $max)"
     );
 }
 

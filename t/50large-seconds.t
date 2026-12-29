@@ -121,6 +121,14 @@ my $min_int = -$max_int - 1;
 # This is far too large to fit in an integer on any Perl.
 my $too_large_for_int = 1e30;
 
+# The error messages give the range that the amount is not in, in the same unit as the amount. This
+# has the range for each unit, quoted for use in a regex.
+my $max_minutes = do { use integer; $max_int / 60 };
+my %range       = (
+    seconds => quotemeta("(the range is $min_int to $max_int)"),
+    minutes => quotemeta("(the range is -$max_minutes to $max_minutes)"),
+);
+
 # A number of seconds that does not fit in an integer used to be quietly converted to some other
 # integer, which gave a wrong datetime. For example, adding 1e30 seconds went back one second.
 for my $test (
@@ -146,8 +154,8 @@ for my $test (
 
         like(
             exception { $dt->add( $unit => $value ) },
-            qr/number of seconds is too large .+: \Q$value\E $unit/,
-            "adding $unit => $value to a $tz datetime dies with the value in the message"
+            qr/number of seconds is too large .+: \Q$value\E $unit $range{$unit} at /,
+            "adding $unit => $value to a $tz datetime dies with the value and range in the message"
         );
         is_deeply(
             [ $dt->utc_rd_values ],
@@ -172,7 +180,7 @@ SKIP:
     $dt = DateTime->new( year => 2020, second => 1, time_zone => 'UTC' );
     like(
         exception { $dt->add( seconds => $max_int ) },
-        qr/number of seconds is too large .+: a total of 9223372036854775808 seconds/,
+        qr/number of seconds is too large .+: a total of 9223372036854775808 seconds $range{seconds} at /,
         'adding the largest integer as seconds one second after midnight dies and reports the total'
     );
 
@@ -192,6 +200,10 @@ SKIP:
     my $seconds_left_to_max         = $max_int - $largest_float_below_max_int;
     my $seconds_one_short           = $seconds_left_to_max - 1;
 
+    # The range in the error message leaves that room of one second at each end.
+    my $range_with_nanoseconds = quotemeta(
+        sprintf( '(the range is %d to %d)', $min_int + 1, $max_int - 1 ) );
+
     $dt = DateTime->new(
         year      => 2020,
         minute    => int( $seconds_left_to_max / 60 ),
@@ -205,7 +217,7 @@ SKIP:
                 nanoseconds => 1
             )
         },
-        qr/number of seconds is too large .+: a total of \Q$max_int\E seconds plus nanoseconds/,
+        qr/number of seconds is too large .+: a total of \Q$max_int\E seconds plus nanoseconds $range_with_nanoseconds at /,
         'adding seconds that reach the largest integer dies when there are nanoseconds too'
     );
 
@@ -229,22 +241,21 @@ SKIP:
     $dt = DateTime->new( year => 2020, time_zone => 'UTC' );
     like(
         exception { $dt->add( seconds => $min_int, nanoseconds => -1 ) },
-        qr/number of seconds is too large .+: a total of \Q$min_int\E seconds plus nanoseconds/,
+        qr/number of seconds is too large .+: a total of \Q$min_int\E seconds plus nanoseconds $range_with_nanoseconds at /,
         'adding seconds that reach the smallest integer dies when there are nanoseconds too'
     );
 
     # This is the largest number of minutes that fits in an integer as seconds. Anything a little
     # past that used to be turned into some other integer when it was multiplied by 60. We need
     # integer division here because floating point division would round the result.
-    my $max_minutes      = do { use integer; $max_int / 60 };
     my $too_many_minutes = $max_minutes + 1;
 
     for my $minutes ( $too_many_minutes, -$too_many_minutes ) {
         $dt = DateTime->new( year => 2020, time_zone => 'UTC' );
         like(
             exception { $dt->add( minutes => $minutes ) },
-            qr/number of seconds is too large .+: \Q$minutes\E minutes/,
-            "adding $minutes minutes dies with the value in the message"
+            qr/number of seconds is too large .+: \Q$minutes\E minutes $range{minutes} at /,
+            "adding $minutes minutes dies with the value and range in the message"
         );
     }
 
