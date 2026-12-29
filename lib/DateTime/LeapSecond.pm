@@ -4,7 +4,7 @@ use strict;
 use warnings;
 use namespace::autoclean;
 
-our $VERSION = '1.70';
+our $VERSION = '1.71';
 
 our ( @RD, @LEAP_SECONDS, %RD_LENGTH );
 

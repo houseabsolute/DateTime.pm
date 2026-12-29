@@ -60,7 +60,7 @@ my %WriteMakefileArgs = (
     "Time::HiRes" => 0,
     "utf8" => 0
   },
-  "VERSION" => "1.70",
+  "VERSION" => "1.71",
   "test" => {
     "TESTS" => "t/*.t"
   }
