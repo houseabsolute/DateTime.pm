@@ -89,7 +89,7 @@ dt_iv_in_range(pTHX_ SV* sv, IV max, const char* name) {
         /* This is written so that NaN fails the check. Turning max into an
            NV may round it up a little, so this check alone is not exact.
            All it has to do is tell us that the value fits in an IV. */
-        if (!(nv >= -(NV)max && nv <= (NV)max)) {
+        if (!(nv >= -(NV)(max+1) && nv <= (NV)(max+1))) {
             croak("%s %" SVf " is out of the range that DateTime supports",
                   name, SVfARG(sv));
         }
