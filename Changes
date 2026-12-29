@@ -1,5 +1,12 @@
 {{$NEXT}}
 
+- Fixed the check on the range of years, months, and days rejecting the largest and smallest
+  supported years on 32-bit x86 systems where Perl has 64-bit integers. On those systems,
+  `DateTime->new( year => 23058430092136939 )` died saying that the year was out of range. This was
+  caused by the extra precision of x87 floating point math. Reported by @pghmcfc (Paul Howarth).
+  GH #160.
+
+
 1.69   2026-12-28
 
 - Fixed a denial of service issue in the XS code. Adding or subtracting a very large number of
