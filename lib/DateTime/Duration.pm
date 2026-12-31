@@ -63,6 +63,13 @@ my @all_units = qw( months days minutes seconds nanoseconds );
         my $class = shift;
         my %p     = $check->(@_);
 
+        # Below this size every number we calculate here is exact, whether it is an integer or a
+        # floating point number.
+        for my $unit ( grep { abs( $p{$_} ) > MAX_NANOSECONDS } keys %units )
+        {
+            $p{$unit} = _as_integer( $p{$unit} );
+        }
+
         my $self = bless {}, $class;
 
         $self->{months} = ( $p{years} * 12 ) + $p{months};
@@ -103,10 +110,58 @@ sub _normalize_nanoseconds {
         || $self->{nanoseconds} == DateTime::NEG_INFINITY()
         || $self->{nanoseconds} eq DateTime::NAN() );
 
-    my $seconds = $self->{seconds} + $self->{nanoseconds} / MAX_NANOSECONDS;
-    $self->{seconds}     = int($seconds);
-    $self->{nanoseconds} = $self->{nanoseconds} % MAX_NANOSECONDS;
-    $self->{nanoseconds} -= MAX_NANOSECONDS if $seconds < 0;
+    # We keep the seconds and nanoseconds apart. Adding them up as one floating point number loses
+    # nanoseconds when there are a lot of seconds, and that can give us one second too many.
+    #
+    # We use the absolute value because subtracting the remainder from that always moves it
+    # towards zero, so it cannot overflow.
+    my $abs          = abs $self->{nanoseconds};
+    my $nanoseconds  = $abs % MAX_NANOSECONDS;
+    my $more_seconds = ( $abs - $nanoseconds ) / MAX_NANOSECONDS;
+
+    if ( $self->{nanoseconds} < 0 ) {
+        $more_seconds *= -1;
+
+        # avoid -0 bug
+        $nanoseconds *= -1 if $nanoseconds;
+    }
+
+    # We do not use ++ and -- on the seconds because those warn when the number is too large to be
+    # exact.
+    my $seconds = int( $self->{seconds} + $more_seconds );
+    if ( $seconds > 0 && $nanoseconds < 0 ) {
+        $seconds     -= 1;
+        $nanoseconds += MAX_NANOSECONDS;
+    }
+    elsif ( $seconds < 0 && $nanoseconds > 0 ) {
+        $seconds     += 1;
+        $nanoseconds -= MAX_NANOSECONDS;
+    }
+
+    $self->{seconds}     = $seconds;
+    $self->{nanoseconds} = $nanoseconds;
+}
+
+{
+    # This is one more than the largest integer. Perl stores it as an unsigned integer, so it is
+    # still exact.
+    my $limit = ( ~0 >> 1 ) + 1;
+
+    # Perl does math with integers exactly, but it does not do that for a large whole number that
+    # is stored as a floating point number, like 1e17. This returns such a number as an integer.
+    # It returns any other number, including one that does not fit in an integer, as it is.
+    sub _as_integer {
+        my $number = shift;
+
+        return $number unless $number < $limit && $number >= -$limit;
+
+        my $int = do {
+            use integer;
+            $number + 0;
+        };
+
+        return $int == $number ? $int : $number;
+    }
 }
 
 sub clone { bless { %{ $_[0] } }, ref $_[0] }
@@ -282,8 +337,8 @@ sub subtract_duration { return $_[0]->add_duration( $_[1]->inverse ) }
     );
 
     sub multiply {
-        my $self = shift;
-        my ($multiplier) = $check->(@_);
+        my $self       = shift;
+        my $multiplier = _as_integer( $check->(@_) );
 
         foreach my $u (@all_units) {
             $self->{$u} *= $multiplier;

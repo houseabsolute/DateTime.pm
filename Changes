@@ -7,6 +7,22 @@
   more seconds than fit in an integer of that size, which has thrown an exception since 1.69.
 - Documented how much time you can add or subtract at once using hours, minutes, seconds, and
   nanoseconds, and that you can use days or larger units to go past that limit.
+- Adding or subtracting too many days or weeks now throws an exception. Before this, a call like
+  `$dt->add( days => 1e30 )` quietly produced a wrong date. The object is left unchanged when this
+  happens. `DateTime->from_object` had the same problem with an object for a date that is too far
+  away.
+- `DateTime->new` now throws an exception when the nanosecond is too large for Perl to store as an
+  integer. Before this, it quietly created an object for the wrong datetime.
+- Fixed durations with a negative number of nanoseconds that is a whole number of seconds. For
+  example, `$dt->add( nanoseconds => -1_000_000_000 )` died with a validation error.
+- Fixed durations with a lot of seconds that also have nanoseconds. These could end up one second
+  too long, because the seconds and nanoseconds were added up as a floating point number. With most
+  Perls this could happen with durations of a few months or more, including the ones returned by
+  `$dt->subtract_datetime_absolute`.
+- Fixed `$dt->delta_ms` sometimes being wrong by 24 hours. It could return too little for any two
+  datetimes, and too much when one of them was on a leap second.
+- Adding or subtracting a large whole number that Perl stores as a floating point number, like
+  `1e17` days, no longer rounds the result when it fits in an integer.
 
 
 1.70   2026-12-29

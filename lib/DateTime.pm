@@ -220,6 +220,8 @@ sub _new {
 
     $self->{offset_modifier} = 0;
 
+    _croak_unless_nanosecond_is_integer( $p{nanosecond} );
+
     $self->{rd_nanosecs} = $p{nanosecond};
     $self->{formatter}   = $p{formatter};
 
@@ -616,6 +618,11 @@ sub today { shift->now(@_)->truncate( to => 'day' ) }
         }
 
         my ( $rd_days, $rd_secs, $rd_nanosecs ) = $object->utc_rd_values;
+
+        $rd_days = _days_as_integer(
+            $rd_days,
+            'Cannot convert this object because its number of days'
+        );
 
         # A kludge because until all calendars are updated to return all
         # three values, $rd_nanosecs could be undef
@@ -1695,15 +1702,18 @@ sub subtract_datetime_absolute {
     my $self = shift;
     my $dt   = shift;
 
-    my $utc_rd_secs1 = $self->utc_rd_as_seconds;
-    $utc_rd_secs1 += $self->_accumulated_leap_seconds( $self->{utc_rd_days} )
-        if !$self->time_zone->is_floating;
+    # We subtract the days before we turn them into seconds. For a datetime that is very far from
+    # year 1, the number of seconds since then does not fit in an integer, so it would be rounded.
+    # The difference between two such datetimes can still be small.
+    my $seconds
+        = ( $self->{utc_rd_days} - $dt->{utc_rd_days} ) * SECONDS_PER_DAY
+        + ( $self->{utc_rd_secs} - $dt->{utc_rd_secs} );
 
-    my $utc_rd_secs2 = $dt->utc_rd_as_seconds;
-    $utc_rd_secs2 += $self->_accumulated_leap_seconds( $dt->{utc_rd_days} )
+    $seconds += $self->_accumulated_leap_seconds( $self->{utc_rd_days} )
+        if !$self->time_zone->is_floating;
+    $seconds -= $self->_accumulated_leap_seconds( $dt->{utc_rd_days} )
         if !$dt->time_zone->is_floating;
 
-    my $seconds     = $utc_rd_secs1 - $utc_rd_secs2;
     my $nanoseconds = $self->nanosecond - $dt->nanosecond;
 
     if ( $nanoseconds < 0 ) {
@@ -1763,7 +1773,20 @@ sub delta_ms {
 
     my ( $smaller, $greater ) = sort $self, $dt;
 
-    my $days = int( $greater->jd - $smaller->jd );
+    # We do not use the Julian days for this. Those are floating point numbers, so subtracting
+    # them can give us a little less than a whole number of days, and then we lose a day.
+    my $days        = $greater->{utc_rd_days} - $smaller->{utc_rd_days};
+    my $time_of_day = $greater->{utc_rd_secs} <=> $smaller->{utc_rd_secs}
+        || $greater->{rd_nanosecs} <=> $smaller->{rd_nanosecs};
+
+    # The last day only counts if it is a full 24 hours. The days can be negative when just one
+    # of the datetimes is floating.
+    if ( $days > 0 && $time_of_day < 0 ) {
+        $days--;
+    }
+    elsif ( $days < 0 && $time_of_day > 0 ) {
+        $days++;
+    }
 
     my $dur = $greater->subtract_datetime($smaller);
 
@@ -1914,7 +1937,14 @@ sub _add_duration {
     my %deltas = $dur->deltas;
 
     if ( $deltas{days} ) {
-        $self->{local_rd_days} += $deltas{days};
+        my $error = 'Cannot add or subtract this duration because the';
+
+        # The duration's days may be a large floating point number. Adding that to our days would
+        # round the result, so we turn it into an integer before we add.
+        my $days = $self->{local_rd_days}
+            + _days_as_integer( $deltas{days}, "$error number of days" );
+        $self->{local_rd_days}
+            = _days_as_integer( $days, "$error total number of days" );
 
         $self->{utc_year} += int( $deltas{days} / 365 ) + 1;
     }
@@ -2027,6 +2057,49 @@ sub _add_duration {
         use integer;
         $max / 60;
     };
+
+    # No year we support has a day number outside of this range. This still leaves room below the
+    # largest integer, so moving the day by any number of seconds that fits in an integer, which
+    # we do after checking the days, cannot overflow.
+    my $max_days = do {
+        use integer;
+        $max / 400 * 366;
+    };
+
+    # The code that turns days into a date works with integers. If we give it a number that is too
+    # big, then Perl converts it to some other integer and we quietly end up with the wrong date.
+    #
+    # This returns the days as an integer when they are a whole number, so that later math with
+    # them is exact.
+    sub _days_as_integer {
+        my $days = shift;
+        my $what = shift;
+
+        # The largest value we allow is far enough from the largest integer that it does not
+        # matter if Perl rounds it for this comparison.
+        Carp::croak(
+            "$what is out of the range that DateTime supports: $days days (the range is -$max_days to $max_days)"
+        ) unless $days <= $max_days && $days >= -$max_days;
+
+        my $int = do {
+            use integer;
+            $days + 0;
+        };
+
+        # We do not support fractional days, but we return them as they are so that we do not
+        # change what existing code gets.
+        return $int == $days ? $int : $days;
+    }
+
+    # The code that normalizes nanoseconds works with integers too.
+    sub _croak_unless_nanosecond_is_integer {
+        my $nanosecond = shift;
+
+        # See _seconds_as_integer for why we do not compare this to $max.
+        Carp::croak(
+            "Nanosecond $nanosecond is out of the range that DateTime supports (0 to $max)"
+        ) unless $nanosecond < $limit;
+    }
 
     # If the minutes are too big, then multiplying them by 60 gives a number that does not fit
     # in an integer. Perl may then round that number to one that does fit, so we cannot check the
@@ -2751,8 +2824,9 @@ is about 68 years. With 64-bit integers it is about 292 billion years. If you
 go past this limit, then the method throws an exception and the object is left
 unchanged.
 
-This limit does not apply to years, months, weeks, and days. If you need to add
-or subtract a longer time with 32-bit integers, use those units instead:
+This limit does not apply to years, months, weeks, and days. The limit for
+those is millions of years, even with 32-bit integers. If you need to add or
+subtract a longer time with 32-bit integers, use those units instead:
 
     # Dies with 32-bit integers.
     $dt->add( hours => 24 * 36_500 );
