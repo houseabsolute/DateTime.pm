@@ -1,6 +1,7 @@
 use strict;
 use warnings;
 
+use Config;
 use Test::More;
 
 use DateTime;
@@ -38,17 +39,28 @@ undef $ENV{PERL_DATETIME_DEFAULT_TZ};
             'Europe/Prague'
         ],
     ) {
+    SKIP:
+        {
+            # We only support as many seconds as fit in an integer, which is about 68 years with
+            # 32-bit integers. Minutes and nanoseconds are turned into seconds.
+            skip "$add->[1] years worth of $add->[0] needs 64-bit integers",
+                1
+                if $Config{ivsize} < 8
+                && $add->[1] > 68
+                && $add->[0] =~ /minutes|seconds/;
 
-        my $dt = DateTime->now->set( hour => 12 )->set_time_zone( $add->[3] );
+            my $dt = DateTime->now->set( hour => 12 )
+                ->set_time_zone( $add->[3] );
 
-        my $new
-            = eval { $dt->clone->add( $add->[0], $add->[1] * $add->[2] ) };
+            my $new
+                = eval { $dt->clone->add( $add->[0], $add->[1] * $add->[2] ) };
 
-        is(
-            $@,
-            q{},
-            "Make sure we can add $add->[1] years worth of $add->[0] in $add->[3] time zone"
-        );
+            is(
+                $@,
+                q{},
+                "Make sure we can add $add->[1] years worth of $add->[0] in $add->[3] time zone"
+            );
+        }
     }
 }
 

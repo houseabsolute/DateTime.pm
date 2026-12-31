@@ -105,9 +105,12 @@ for my $test (
 }
 
 {
+    # How this is formatted as a string depends on the perl. With quadmath it is all digits, with no
+    # exponent.
+    my $too_large_for_int = 1e30;
     like(
-        exception { DateTime->new( year => 1e30 ) },
-        qr/Year 1e\+0*30 is out of the range that DateTime supports $range{Year} at /,
+        exception { DateTime->new( year => $too_large_for_int ) },
+        qr/Year \Q$too_large_for_int\E is out of the range that DateTime supports $range{Year} at /,
         'new dies for a year that is too big for an integer'
     );
 

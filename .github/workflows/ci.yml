@@ -17,3 +17,7 @@ jobs:
       # A number can then compare differently depending on whether it has been stored in memory as
       # a 64-bit double. This broke the range checks in DateTime.xs on i686.
       extra-platforms: linux-arm64 linux-i386 linux-s390x
+      # The ranges that DateTime supports and the math it does with large numbers depend on the size
+      # of Perl's integers and floating point numbers. This has broken both the code and the tests
+      # before. The debugging Perls check that the XS code uses Perl's API correctly.
+      perl-variants: debugging int32 longdouble quadmath threads-debugging
