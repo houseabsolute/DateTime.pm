@@ -5,6 +5,8 @@
   @Tux (H.Merijn Brand). GH #161.
 - Fixed a test failure in `t/30future-tz.t` with a Perl that has 32-bit integers. The test added
   more seconds than fit in an integer of that size, which has thrown an exception since 1.69.
+- Documented how much time you can add or subtract at once using hours, minutes, seconds, and
+  nanoseconds, and that you can use days or larger units to go past that limit.
 
 
 1.70   2026-12-29
