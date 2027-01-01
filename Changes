@@ -1,5 +1,7 @@
 {{$NEXT}}
 
+1.71   2026-12-31
+
 - Fixed a test failure in `t/51date-range.t` with a Perl built to use quadmath. The test expected
   1e30 to be formatted with an exponent, but these Perls format it as all digits. Reported by
   @Tux (H.Merijn Brand). GH #161.

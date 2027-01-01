@@ -4,7 +4,7 @@ DateTime - A date and time object for Perl
 
 # VERSION
 
-version 1.70
+version 1.71
 
 # SYNOPSIS
 
@@ -210,10 +210,26 @@ If you try to create an object with a year outside of this range, or if date
 math produces one, then the method throws an exception. When date math fails
 this way the object is left unchanged.
 
-The number of seconds within a day is also handled as an integer during date
-math. If you try to add or subtract a duration with so many seconds or minutes
-that the number of seconds does not fit in an integer, then the method throws
-an exception and the object is left unchanged.
+There is also a limit on how much time you can add or subtract at once using
+hours, minutes, seconds, and nanoseconds. DateTime turns all of these into a
+number of seconds, which must fit in an integer. With 32-bit integers the limit
+is about 68 years. With 64-bit integers it is about 292 billion years. If you
+go past this limit, then the method throws an exception and the object is left
+unchanged.
+
+This limit does not apply to years, months, weeks, and days. The limit for
+those is millions of years, even with 32-bit integers. If you need to add or
+subtract a longer time with 32-bit integers, use those units instead:
+
+    # Dies with 32-bit integers.
+    $dt->add( hours => 24 * 36_500 );
+
+    # Works with any Perl.
+    $dt->add( days => 36_500 );
+
+These two are not always the same. Adding days keeps the same local time, even
+when there is a DST change in between. See ["How DateTime Math Works"](#how-datetime-math-works) for
+details.
 
 # METHODS
 
@@ -1015,6 +1031,9 @@ a subclass of `DateTime` can provide a different value.
 This method adds a [DateTime::Duration](https://metacpan.org/pod/DateTime%3A%3ADuration) to the current datetime. See the
 [DateTime::Duration](https://metacpan.org/pod/DateTime%3A%3ADuration) docs for more details.
 
+This throws an exception if the duration has too many hours, minutes, seconds,
+or nanoseconds. See ["Upper and Lower Bounds"](#upper-and-lower-bounds) for the limits.
+
 ### $dt->add( parameters for DateTime::Duration )
 
 This method is syntactic sugar around the `$dt->add_duration` method. It
@@ -1027,7 +1046,8 @@ A synonym of `$dt->add_duration($duration_object)`.
 
 ### $dt->subtract\_duration($duration\_object)
 
-When given a [DateTime::Duration](https://metacpan.org/pod/DateTime%3A%3ADuration) object, this method simply calls `$dur->inverse` on that object and passes that new duration to the `$self->add_duration` method.
+When given a [DateTime::Duration](https://metacpan.org/pod/DateTime%3A%3ADuration) object, this method simply calls `$dur->inverse` on that object and passes that new duration to the `$self->add_duration` method. This means that it has the same limits. See
+["Upper and Lower Bounds"](#upper-and-lower-bounds).
 
 ### $dt->subtract( DateTime::Duration->new parameters )
 
