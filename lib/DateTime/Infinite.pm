@@ -5,7 +5,7 @@ use strict;
 use warnings;
 use namespace::autoclean;
 
-our $VERSION = '1.71';
+our $VERSION = '1.72';
 
 use DateTime;
 use DateTime::TimeZone;

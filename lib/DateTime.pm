@@ -8,7 +8,7 @@ use warnings;
 use warnings::register;
 use namespace::autoclean 0.19;
 
-our $VERSION = '1.71';
+our $VERSION = '1.72';
 
 use Carp;
 use DateTime::Duration;
